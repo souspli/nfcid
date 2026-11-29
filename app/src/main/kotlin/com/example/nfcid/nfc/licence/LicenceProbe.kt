@@ -12,6 +12,7 @@ import java.io.File
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.X509EncodedKeySpec
@@ -37,16 +38,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * A diagnostic read of an ISO/IEC 18013 driving licence chip: which access protocol unlocks it,
- * which files it holds, and which algorithms sign them. It answers "what would supporting this
- * card take", and is not a verified read: nothing here checks a signature against a state's
- * certificate.
+ * Reads an ISO/IEC 18013 driving licence chip: unlocks it from the printed line, reads the data
+ * and the chip's keys, and asks the chip to sign a challenge (a Souspli address, if one is given).
+ * It began as a probe, and still records how each step went.
  *
- * The licence application is not the passport one, and how its access key comes from the printed
- * line is the first thing to find out, so several derivations are tried and the one that worked
- * is recorded by name. The line itself is never stored or logged.
+ * It checks that DG1 matches EF.SOD and that the chip's signature fits the chip's key. It does
+ * not check EF.SOD's signer against the issuer's certificate: the reader of the export does that
+ * (trust-licence/ holds the certificates).
  *
- * Reads the text data groups only. The portrait, signature and biometric groups are not touched.
+ * The printed line is never stored or logged. The portrait, signature and biometric groups, the
+ * personal number and the copy of the line on the chip are not read.
  */
 class LicenceProbe(private val onStep: (String) -> Unit) {
 
@@ -57,7 +58,7 @@ class LicenceProbe(private val onStep: (String) -> Unit) {
   fun run(tag: Tag, line: String, bindAddress: ByteArray? = null): Report {
     val now = System.currentTimeMillis()
     val summary = mutableListOf<String>()
-    val json = JSONObject().put("schema", "nfcid-licence-probe/1").put("readAt", DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(now)))
+    val json = JSONObject().put("schema", "nfcid-licence/1").put("readAt", DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(now)))
     fun note(text: String) {
       summary += text
       Log.i(TAG, "Licence probe: $text")
@@ -206,23 +207,43 @@ class LicenceProbe(private val onStep: (String) -> Unit) {
       // 5. Active Authentication, if the chip has a key for it (DG13 on a licence).
       read["DG13"]?.let { dg13 ->
         onStep("Asking the chip to sign")
-        attempt("activeAuthentication", json) {
+        attempt("chipAuth", json) {
           val spki = innerValue(dg13)
           val key = runCatching { KeyFactory.getInstance("EC", BouncyCastleProvider()).generatePublic(X509EncodedKeySpec(spki)) }
             .recoverCatching { KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(spki)) }
             .getOrNull()
           val challenge = bindAddress?.let(KeyBinding::challengeFor) ?: ByteArray(8).also { SecureRandom().nextBytes(it) }
           val response = AAAPDUSender(card).sendInternalAuthenticate(wrapper, PassportService.NORMAL_MAX_TRANSCEIVE_LENGTH, challenge)
+          // The chip answers with plain ECDSA (r || s); which hash it uses is stated in DG14, so each is tried.
+          val scheme = (key as? ECPublicKey)?.let { ec ->
+            listOf("SHA256", "SHA384", "SHA512", "SHA224", "SHA1").firstOrNull { hash ->
+              runCatching {
+                Signature.getInstance("${hash}withPLAIN-ECDSA", BouncyCastleProvider()).run {
+                  initVerify(ec)
+                  update(challenge)
+                  verify(response)
+                }
+              }.getOrDefault(false)
+            }
+          }
+          val status = when {
+            key !is ECPublicKey -> "Unverified"
+            scheme != null -> "Passed"
+            else -> "Failed"
+          }
+          // The same shape as a passport export's chipAuth, so one reader of it serves both.
           json.put(
-            "activeAuthentication",
+            "chipAuth",
             JSONObject()
-              .put("chipKey", key?.let(::describeKey) ?: "unreadable")
-              .put("challengeHex", challenge.hex())
-              .put("responseHex", response.hex())
-              .put("boundAddressHex", bindAddress?.hex() ?: JSONObject.NULL),
+              .put("method", "Active Authentication")
+              .put("status", status)
+              .put("detail", if (scheme != null) "ECDSA ${scheme}withPLAIN-ECDSA" else "chip key ${key?.let(::describeKey) ?: "unreadable"}")
+              .put("aaChallengeHex", challenge.hex())
+              .put("aaResponseHex", response.hex())
+              .put("aaBoundAddressHex", bindAddress?.hex() ?: JSONObject.NULL),
           )
-          note("Active Authentication: chip key ${key?.let(::describeKey) ?: "unreadable"}, response ${response.size} B")
-        } ?: note("Active Authentication: failed (${json.optString("activeAuthentication.error")})")
+          note("Chip signature: $status (${key?.let(::describeKey) ?: "unreadable key"}, ${response.size} B)" + if (bindAddress != null) ", over the Souspli address" else ", over a random challenge")
+        } ?: note("Active Authentication: failed (${json.optString("chipAuth.error")})")
       } ?: note("Active Authentication: no DG13 read")
     } catch (e: Exception) {
       note(if (isTagLost(e)) "Lost the card, or it took over a minute to answer. Hold it still and try again." else "Stopped: ${describe(e)}")
@@ -295,7 +316,7 @@ class LicenceProbe(private val onStep: (String) -> Unit) {
   class Store(private val dir: File) {
     fun save(report: Report): File {
       dir.mkdirs()
-      val file = File(dir, "licence-probe-" + FILE_TIME.format(Instant.ofEpochMilli(report.readAtMillis)) + ".json")
+      val file = File(dir, "licence-" + FILE_TIME.format(Instant.ofEpochMilli(report.readAtMillis)) + ".json")
       file.writeText(report.json.toString(2))
       return file
     }
@@ -333,8 +354,12 @@ class LicenceProbe(private val onStep: (String) -> Unit) {
         "ISO driving licence application" to byteArrayOf(0xA0.toByte(), 0x00, 0x00, 0x02, 0x48, 0x02, 0x00),
       )
 
-    /** Text files only: DG1 mandatory data, DG11 domestic data, DG12 non-match alert, DG13 and DG14 chip keys. */
-    private val FILES = listOf("EF.COM" to EF_COM, "EF.SOD" to 0x001D, "DG1" to 0x0001, "DG11" to 0x000B, "DG12" to 0x000C, "DG13" to 0x000D, "DG14" to 0x000E)
+    /**
+     * What a verifier needs: DG1 (the data printed on the card), DG13 and DG14 (the chip's keys).
+     * Left on the chip: DG11, which on a Dutch licence holds a national personal number, DG12,
+     * which holds the printed line, and the photo and signature groups.
+     */
+    private val FILES = listOf("EF.COM" to EF_COM, "EF.SOD" to 0x001D, "DG1" to 0x0001, "DG13" to 0x000D, "DG14" to 0x000E)
 
     const val LINE_LENGTH = 30
 
