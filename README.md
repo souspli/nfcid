@@ -35,6 +35,17 @@ challenge = SHA-256("souspli-passport-bind-v1:" ‖ 20 address bytes)[0..8]
 
 The export records the address as `chipAuth.aaBoundAddressHex`. Souspli's Passport letter type reads the export, and Souspli's header then reports that the chip signed that key. Active Authentication signs exactly 8 bytes, so the binding is 64 bits of a hash. A chip with only Chip Authentication cannot sign an address; the result card says so.
 
+## Driving licences
+
+The Passport tab also reads an ISO/IEC 18013 driving licence (tested with a Dutch one). Type the single 30-character line printed on the back of the card in the **Driving licence** field; while it is filled in, a tap reads a licence instead of a passport. With a Souspli address in the field above, the chip signs that address, by the same challenge as a passport.
+
+- The chip is unlocked with Basic Access Protection, keyed from characters 2 to 29 of the line. A line whose check digit does not fit is refused before it reaches the chip.
+- Read: EF.COM, EF.SOD, DG1 (the data printed on the card), DG13 and DG14 (the chip's keys). Not read: the photo and signature, DG11 (on a Dutch licence, a national personal number) and DG12 (a copy of the printed line).
+- Saved as `files/licence/licence-<time>.json` in app-private storage; copy it to a PC as above. It holds the name, birth date and licence number: keep it out of this repository.
+- The app checks that DG1 matches EF.SOD and that the chip's signature fits its key. It does not check EF.SOD's signer against the issuer's certificate; Souspli's Driving licence letter type does, with the certificates in [`trust-licence/`](trust-licence/netherlands/README.md).
+
+There are no zero-knowledge proofs from a licence: its data is not in the form zkPassport's circuits read, and it states no nationality.
+
 For zero-knowledge proofs bound to a Souspli address, see [`zk/`](zk/README.md).
 
 ## Third-party licenses
