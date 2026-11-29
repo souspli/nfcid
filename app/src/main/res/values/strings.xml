@@ -15,6 +15,10 @@
     <string name="passport_date_of_birth">Date of birth (YYMMDD)</string>
     <string name="passport_date_of_expiry">Date of expiry (YYMMDD)</string>
     <string name="passport_key_privacy">Used only to unlock the chip. Kept in memory, never saved or logged.</string>
+    <string name="licence_title">Driving licence (probe)</string>
+    <string name="licence_line">Line on the back of the card (30 characters)</string>
+    <string name="licence_help">A diagnostic read: it finds how the chip unlocks and what it holds, and checks nothing. While this field is filled in, a tap reads a licence instead of a passport. The line stays in memory only. The photo and signature are not read.</string>
+    <string name="licence_saved">Saved as %1$s</string>
     <string name="passport_bind_title">Bind to a Souspli key (optional)</string>
     <string name="passport_bind_address">Souspli address (0x…)</string>
     <string name="passport_bind_help">If the chip supports Active Authentication, it signs a challenge derived from this address, showing the passport was presented for that key.</string>

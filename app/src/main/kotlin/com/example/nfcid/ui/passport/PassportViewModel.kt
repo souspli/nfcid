@@ -2,6 +2,7 @@ package com.example.nfcid.ui.passport
 
 import android.nfc.Tag
 import androidx.lifecycle.ViewModel
+import com.example.nfcid.nfc.licence.LicenceProbe
 import com.example.nfcid.nfc.passport.KeyBinding
 import com.example.nfcid.nfc.passport.MrzKey
 import com.example.nfcid.nfc.passport.PassportExport
@@ -35,6 +36,14 @@ data class PassportUiState(
   val resultBindRequested: Boolean = false,
   val failure: String? = null,
   val storedCount: Int = 0,
+  /** The machine-readable line of a driving licence. When filled in, a tap runs the licence probe. */
+  val licenceLine: String = "",
+  val licenceLineError: String? = null,
+  /** Non-null while the licence probe runs. */
+  val licenceStep: String? = null,
+  /** What the last probe found: no personal data. */
+  val licenceSummary: List<String> = emptyList(),
+  val licenceSavedFile: String? = null,
 )
 
 /**
@@ -42,13 +51,15 @@ data class PassportUiState(
  *
  * [onTag] is called on the NFC binder thread and blocks for the duration of the read.
  */
-class PassportViewModel(private val store: PassportStore) : ViewModel() {
+class PassportViewModel(private val store: PassportStore, private val licenceStore: LicenceProbe.Store) : ViewModel() {
 
   private val _uiState = MutableStateFlow(PassportUiState(storedCount = store.list().size))
   val uiState: StateFlow<PassportUiState> = _uiState.asStateFlow()
 
   @Volatile private var key: MrzKey? = null
   @Volatile private var bindAddress: ByteArray? = null
+  /** Held in memory only, like the passport key. */
+  @Volatile private var licenceLine: String? = null
   private val reading = AtomicBoolean(false)
 
   fun onDocumentNumberChange(value: String) = updateInput { it.copy(documentNumber = value) }
@@ -69,6 +80,44 @@ class PassportViewModel(private val store: PassportStore) : ViewModel() {
     }
   }
 
+  fun onLicenceLineChange(value: String) {
+    val text = value.uppercase().filterNot { it.isWhitespace() }.take(LicenceProbe.LINE_LENGTH)
+    val cleaned = LicenceProbe.cleanLine(text)
+    // A line whose check digit does not fit is mistyped, and a wrong line costs a slow, failed
+    // unlock that makes the chip slower still. So it is not sent.
+    val fits = cleaned != null && LicenceProbe.checkDigitMatches(cleaned)
+    licenceLine = cleaned.takeIf { fits }
+    _uiState.update {
+      it.copy(
+        licenceLine = text,
+        licenceLineError =
+          when {
+            text.isEmpty() -> null
+            cleaned == null -> "${LicenceProbe.LINE_LENGTH} letters, digits or <"
+            !fits -> "The last digit does not fit the rest: a character is mistyped (O and 0, I and 1, S and 5, B and 8)"
+            else -> null
+          },
+      )
+    }
+  }
+
+  private fun probeLicence(tag: Tag, line: String) {
+    if (_uiState.value.bindAddressError != null) {
+      _uiState.update { it.copy(failure = "Fix the Souspli address, or clear it.") }
+      return
+    }
+    if (!reading.compareAndSet(false, true)) return
+    try {
+      _uiState.update { it.copy(licenceStep = "Connecting", failure = null, licenceSummary = emptyList(), licenceSavedFile = null) }
+      val report = LicenceProbe { step -> _uiState.update { it.copy(licenceStep = step) } }.run(tag, line, bindAddress)
+      val file = licenceStore.save(report)
+      _uiState.update { it.copy(licenceSummary = report.summary, licenceSavedFile = file.name) }
+    } finally {
+      reading.set(false)
+      _uiState.update { it.copy(licenceStep = null) }
+    }
+  }
+
   private fun updateInput(change: (PassportUiState) -> PassportUiState) {
     _uiState.update { old ->
       val new = change(old)
@@ -86,6 +135,12 @@ class PassportViewModel(private val store: PassportStore) : ViewModel() {
   }
 
   fun onTag(tag: Tag) {
+    if (_uiState.value.licenceLine.isNotEmpty()) {
+      val line = licenceLine
+      if (line == null) _uiState.update { it.copy(failure = "Fix the driving licence line, or clear it to read a passport.") }
+      else probeLicence(tag, line)
+      return
+    }
     val key = key
     if (key == null) {
       _uiState.update { it.copy(failure = "Enter the document number and dates first.") }
@@ -123,6 +178,7 @@ class PassportViewModel(private val store: PassportStore) : ViewModel() {
   /** Removes stored exports and clears the on-screen result. */
   fun deleteStoredData() {
     store.deleteAll()
-    _uiState.update { it.copy(result = null, savedFile = null, storedCount = store.list().size) }
+    licenceStore.deleteAll()
+    _uiState.update { it.copy(result = null, savedFile = null, storedCount = store.list().size, licenceSummary = emptyList(), licenceSavedFile = null) }
   }
 }

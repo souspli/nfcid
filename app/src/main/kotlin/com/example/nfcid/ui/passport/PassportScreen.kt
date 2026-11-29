@@ -50,6 +50,7 @@ fun PassportScreen(
   onDateOfBirthChange: (String) -> Unit,
   onDateOfExpiryChange: (String) -> Unit,
   onBindAddressChange: (String) -> Unit,
+  onLicenceLineChange: (String) -> Unit,
   onDeleteStoredData: () -> Unit,
   onOpenNfcSettings: () -> Unit,
 ) {
@@ -62,6 +63,8 @@ fun PassportScreen(
     if (nfcStatus != NfcStatus.Ready) item { StatusCard(nfcStatus, onOpenNfcSettings) }
     item { KeyCard(state, onDocumentNumberChange, onDateOfBirthChange, onDateOfExpiryChange) }
     item { BindCard(state, onBindAddressChange) }
+    item { LicenceCard(state, onLicenceLineChange) }
+    state.licenceStep?.let { step -> item { InfoCard("Driving licence: $step") } }
     state.step?.let { step -> item { ProgressCard(step) } }
     if (state.step == null && state.keyReady && state.result == null && state.failure == null) {
       item { InfoCard(stringResource(R.string.passport_hold)) }
@@ -108,6 +111,30 @@ private fun KeyCard(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+    }
+  }
+}
+
+/** The driving licence probe: a diagnostic read, not a verified one. */
+@Composable
+private fun LicenceCard(state: PassportUiState, onLicenceLineChange: (String) -> Unit) {
+  Card(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Text(stringResource(R.string.licence_title), style = MaterialTheme.typography.titleMedium)
+      KeyField(
+        value = state.licenceLine,
+        label = stringResource(R.string.licence_line),
+        error = state.licenceLineError,
+        keyboard = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+        onChange = onLicenceLineChange,
+      )
+      Text(
+        stringResource(R.string.licence_help),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      state.licenceSummary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+      state.licenceSavedFile?.let { Text(stringResource(R.string.licence_saved, it), style = MaterialTheme.typography.bodySmall) }
     }
   }
 }

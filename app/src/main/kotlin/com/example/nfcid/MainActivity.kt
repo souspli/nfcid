@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.nfcid.nfc.TagDetails
 import com.example.nfcid.nfc.TagReader
+import com.example.nfcid.nfc.licence.LicenceProbe
 import com.example.nfcid.nfc.passport.PassportStore
 import com.example.nfcid.nfc.toHex
 import com.example.nfcid.ui.main.AppTab
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
   private val viewModel: NfcViewModel by viewModels()
   private val passportViewModel: PassportViewModel by viewModels {
-    viewModelFactory { initializer { PassportViewModel(PassportStore(File(filesDir, "passport"))) } }
+    viewModelFactory { initializer { PassportViewModel(PassportStore(File(filesDir, "passport")), LicenceProbe.Store(File(filesDir, "licence"))) } }
   }
   private var nfcAdapter: NfcAdapter? = null
 
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 onDateOfBirthChange = passportViewModel::onDateOfBirthChange,
                 onDateOfExpiryChange = passportViewModel::onDateOfExpiryChange,
                 onBindAddressChange = passportViewModel::onBindAddressChange,
+                onLicenceLineChange = passportViewModel::onLicenceLineChange,
                 onDeleteStoredData = passportViewModel::deleteStoredData,
                 onOpenNfcSettings = openNfcSettings,
               )
