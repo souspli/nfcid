@@ -270,9 +270,12 @@ class PassportReader(private val onStep: (PassportStep) -> Unit) {
   }
 
   private fun verifyEcAa(key: ECPublicKey, challenge: ByteArray, response: ByteArray, sigOid: String?): Pair<ChipAuthResult.Status, String> {
-    val algorithm =
+    val named =
       sigOid?.let { runCatching { ActiveAuthenticationInfo.lookupMnemonicByOID(it) }.getOrNull() }
         ?: return ChipAuthResult.Status.Unverified to "DG14 does not name the ECDSA AA algorithm"
+    // The chip answers with the bare r || s (TR-03111 "plain" ECDSA), not the DER structure the
+    // name JMRTD gives ("SHA256withECDSA") makes a verifier expect.
+    val algorithm = named.replace("withECDSA", "withPLAIN-ECDSA")
     return try {
       val ok =
         Signature.getInstance(algorithm, BouncyCastleProvider()).run {
