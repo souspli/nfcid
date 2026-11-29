@@ -5,7 +5,7 @@
  */
 import fs from "fs"
 import path from "path"
-import { Binary, calculatePackagedCertificatesRoot, type PackagedCertificatesFile } from "@zkpassport/utils"
+import { Binary, calculatePackagedCertificatesRoot, getCscaForPassportAsync, type PackagedCertificatesFile } from "@zkpassport/utils"
 import { TestHelper, convertPemToPackagedCertificateV1 } from "../src/ts/test-helper"
 
 /** EF.SOD is `77 len ContentInfo`; zkPassport's reader wants the bare ContentInfo. */
@@ -34,15 +34,8 @@ export const short = (v: unknown) => {
   return s.length > 18 ? s.slice(0, 10) + "…" + s.slice(-6) : s
 }
 
-/** The passport from an export, in a TestHelper whose certificate registry is `trustDir`'s PEMs. */
-export async function loadPassport(exportPath: string, trustDir: string) {
-  const exp = JSON.parse(fs.readFileSync(exportPath, "utf8"))
-  const dg1 = Binary.from(new Uint8Array(Buffer.from(exp.files["DG1"], "base64")))
-  const sod = Binary.from(new Uint8Array(unwrapSod(Buffer.from(exp.files["EF.SOD"], "base64"))))
-
-  const helper = new TestHelper()
-  await helper.loadPassport(dg1, sod)
-
+/** A certificate registry made of one directory's PEM files. */
+export async function registryOf(dir: string): Promise<PackagedCertificatesFile> {
   const certs: PackagedCertificatesFile = {
     version: 1,
     timestamp: TRUST_SET_TIMESTAMP,
@@ -51,10 +44,37 @@ export async function loadPassport(exportPath: string, trustDir: string) {
     masterlists: [],
     revocations: [],
   }
-  for (const f of fs.readdirSync(trustDir).filter((f) => f.endsWith(".pem")).sort()) {
-    certs.certificates.push(await convertPemToPackagedCertificateV1(fs.readFileSync(path.join(trustDir, f), "utf8")))
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".pem")).sort()) {
+    certs.certificates.push(await convertPemToPackagedCertificateV1(fs.readFileSync(path.join(dir, f), "utf8")))
   }
   certs.root = await calculatePackagedCertificatesRoot(certs)
-  helper.setCertificates(certs)
-  return { helper, certs }
+  return certs
+}
+
+/**
+ * The passport from an export, in a TestHelper holding a certificate registry from `trustDir`.
+ * `trustDir` either holds PEM files itself, or one folder of them per state (trust/canada,
+ * trust/netherlands). Each state is a registry of its own, so adding a state never changes the
+ * root a verifier pinned for another; the one that signed this passport is picked.
+ */
+export async function loadPassport(exportPath: string, trustDir: string) {
+  const exp = JSON.parse(fs.readFileSync(exportPath, "utf8"))
+  const dg1 = Binary.from(new Uint8Array(Buffer.from(exp.files["DG1"], "base64")))
+  const sod = Binary.from(new Uint8Array(unwrapSod(Buffer.from(exp.files["EF.SOD"], "base64"))))
+
+  const helper = new TestHelper()
+  await helper.loadPassport(dg1, sod)
+
+  const here = fs.readdirSync(trustDir)
+  const dirs = here.some((f) => f.endsWith(".pem"))
+    ? [trustDir]
+    : here.map((f) => path.join(trustDir, f)).filter((f) => fs.statSync(f).isDirectory()).sort()
+  for (const dir of dirs) {
+    const certs = await registryOf(dir)
+    const dsc = (helper.passport as any).sod.certificate
+    if (dirs.length > 1 && !(await getCscaForPassportAsync(dsc, certs.certificates))) continue
+    helper.setCertificates(certs)
+    return { helper, certs, state: path.basename(dir) }
+  }
+  throw new Error(`no state certificate under ${trustDir} signed this passport's document signer`)
 }

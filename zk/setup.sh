@@ -10,7 +10,7 @@ ZKP_COMMIT=4d90f1f8793b021925772ee2e0dba0588447b687 # release 0.23.0, 2026-11-16
 NOIR_VERSION=1.0.0
 BB_VERSION=6.0.0
 
-TRUST="$HERE/../trust/canada"
+TRUST="$HERE/../trust" # one folder of state certificates per state; the tools pick the one a passport chains to
 ZKP_DIR=${ZKP_DIR:-$HOME/zk/zkpassport-circuits}
 umask 077
 

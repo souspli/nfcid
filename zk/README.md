@@ -21,7 +21,7 @@ Both scripts share `setup.sh`. `run.sh` does the following:
 3. Runs `npm ci --ignore-scripts` there if needed.
 4. Copies the `.ts` scripts into the checkout's git-excluded `nfcid-local/` folder. They import zkPassport's test helper and `node_modules`, so they have to run from inside that repo.
 5. Compiles the circuits the scripts name, skipping any already built.
-6. Generates witnesses with zkPassport's own input builders. The CSCA certificate registry is built from `trust/canada/`.
+6. Generates witnesses with zkPassport's own input builders. The CSCA certificate registry is built from the folder under `trust/` whose certificates signed the passport (`trust/canada/`, `trust/netherlands/`).
 7. Proves and verifies each witness with `bb`, printing gates, prove time and peak memory.
 
 ## The proof chain
@@ -36,7 +36,9 @@ Both scripts share `setup.sh`. `run.sh` does the following:
 
 Each step's `comm_in` must equal the output commitment of the step it chains from; `witness.ts` checks this. `nationality_in_USA_GBR_FRA` is a **negative control**: it must be refused, or the run fails.
 
-**The circuit choice depends on the passport.** The table shows an older Canadian passport: RSA-PSS with SHA-256, a 922-byte DSC certificate body (hence `tbs_1000`), a 2048-bit DSC key and a 4096-bit CSCA key. A newer Canadian passport has a 1053-byte certificate body and a 3072-bit DSC key, so it takes `sig_check_dsc_tbs_1200_rsa_pss_4096_sha256` and `sig_check_id_data_tbs_1200_rsa_pss_3072_sha256`. `package.ts` picks the size and key variant from the passport; the variants `setup.sh` compiles are listed in `chain-circuits.ts`. `witness.ts` still names the older passport's circuits. Other algorithms (ECDSA, other hashes) need other `sig_check_*` and `integrity` variants: add them to those lists.
+**The circuit choice depends on the passport.** The table shows an older Canadian passport: RSA-PSS with SHA-256, a 922-byte DSC certificate body (hence `tbs_1000`), a 2048-bit DSC key and a 4096-bit CSCA key. A newer Canadian passport has a 1053-byte certificate body and a 3072-bit DSC key, so it takes the `tbs_1200` and `3072` variants; a state that signs with RSA PKCS#1 v1.5 takes the `rsa_pkcs` ones. `package.ts` works all three chain circuit names out from the passport (certificate size, signature scheme, key sizes, hashes) and compiles one the first time it is needed, which takes a minute or so. `chain-circuits.ts` lists the ones `setup.sh` compiles ahead of time. `witness.ts` still names the older Canadian passport's circuits. ECDSA-signed passports are not handled yet.
+
+**One certificate registry per state.** `trust/` holds one folder per state, and each is a registry with its own root, so adding a state never changes the root a verifier already pinned for another. The tools pick the folder whose certificates signed the passport. `zk/registry-roots.sh` prints every state's root.
 
 ## Proof packages for Souspli
 
@@ -83,7 +85,7 @@ Each proof is 14 KB and verifies in under 20 ms. The DSC proof takes 8.6 s on 1 
 - **`run.sh`'s test proofs are linkable and use fixed salts.** They all use `service_scope = 0`. Use `package.sh` for anything that leaves this machine.
 - **Anyone holding DG1 and the SOD can make these proofs**: the issuing state, and anyone who has read the chip. The circuits prove possession of the signed data, not of the chip.
 - **These are separate proofs.** zkPassport normally wraps the chain into one recursive proof (`main/outer`); that isn't done here.
-- **The registry is Canada only, and revocation inputs are empty.**
+- **The registries are Canada and the Netherlands only, and revocation inputs are empty.**
 
 ## Privacy
 

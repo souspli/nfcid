@@ -27,13 +27,12 @@ if [ ! -f "$OUT/export.json" ]; then
   (cd "$ZKP_DIR" && npx tsx nfcid-local/fixture.ts "$OUT" 2>&1 | grep -vE 'DEP0205|trace-deprecation') || die "fixture generation failed"
 fi
 
-CIRCUITS=(--dsc-circuit sig_check_dsc_tbs_700_rsa_pkcs_4096_sha256 --id-circuit sig_check_id_data_tbs_700_rsa_pkcs_2048_sha256)
 package() {
   local name=$1
   shift
   echo "== $name"
   (cd "$ZKP_DIR" && npx tsx nfcid-local/package.ts "$OUT/export.json" "$OUT/trust" "$OUT/$name.json" \
-    --pins "$OUT/pins.json" "${CIRCUITS[@]}" "$@" 2>&1 | grep -vE 'DEP0205|trace-deprecation') || die "package $name failed"
+    --pins "$OUT/pins.json" "$@" 2>&1 | grep -vE 'DEP0205|trace-deprecation') || die "package $name failed"
   chmod 644 "$OUT/$name.json"
 }
 

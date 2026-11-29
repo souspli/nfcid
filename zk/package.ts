@@ -21,6 +21,7 @@
  * never passport data.
  */
 import crypto from "crypto"
+import { execFileSync } from "child_process"
 import fs from "fs"
 import os from "os"
 import { Barretenberg, UltraHonkBackend, UltraHonkVerifierBackend } from "@aztec-foundation/bb.js"
@@ -43,13 +44,14 @@ import {
   getServiceScopeHash,
   getServiceSubscopeHash,
   getTBSMaxLen,
+  getDSCSignatureAlgorithmHashAlgorithm,
+  getSodSignatureAlgorithmHashAlgorithm,
 } from "@zkpassport/utils"
 import { poseidon2HashAsync } from "@zkpassport/poseidon2"
 // zkPassport's own list of its circuits' key hashes for this release, and their Merkle root.
 import circuitManifest from "../src/ts/tests/fixtures/circuit-manifest.json"
 import { loadPassport, short } from "./common"
 import { OUTER } from "./outer-circuits"
-import { CHAIN } from "./chain-circuits"
 
 export const PACKAGE_FORMAT_1 = "souspli-passport-proof/1"
 export const PACKAGE_FORMAT_2 = "souspli-passport-proof/2"
@@ -74,11 +76,11 @@ const format = flag("format") ?? "2"
 if (format !== "1" && format !== "2") throw new Error("--format is 1 or 2")
 // The signature circuits depend on the passport's algorithms and key sizes. The defaults fit a
 // Canadian passport: RSA-PSS with SHA-256, a 4096-bit CSCA and a 2048-bit document signer.
-// The certificate-size variant (tbs_1000, tbs_1200) is picked from the passport itself; the
-// variants setup.sh compiles are listed in chain-circuits.ts.
+// The chain circuits are picked from the passport itself (chainCircuits below) and compiled the
+// first time one is needed; chain-circuits.ts lists the ones setup.sh compiles ahead of time.
 const dscFlag = flag("dsc-circuit")
 const idFlag = flag("id-circuit")
-const integrityCircuit = flag("integrity-circuit") ?? "data_check_integrity_sa_sha256_dg_sha256"
+const integrityFlag = flag("integrity-circuit")
 if (!exportPath || !trustDir || !outPath || !address || !scope) {
   console.error("usage: package.ts <export.json> <trust-dir> <out.json> --address 0x… --scope <text> [--subscope <text>] [--min-age N] [--nationality CAN,USA] [--pins <file>]")
   process.exit(2)
@@ -96,6 +98,32 @@ const hex32 = (v: bigint) => "0x" + v.toString(16).padStart(64, "0")
 /** A circuit's identity in zkPassport's circuit registry: the Poseidon2 hash of its verification key. */
 const keyHash = async (vk: Uint8Array) => hex32(await poseidon2HashAsync(asFields(vk).map((x) => BigInt(x))))
 
+/** "rsaPSS" -> pss, "sha256WithRSAEncryption" or "rsaEncryption" -> pkcs. ECDSA is not handled yet. */
+function rsaScheme(name: unknown, what: string): "pss" | "pkcs" {
+  const n = String(name ?? "").toLowerCase()
+  if (n.includes("pss")) return "pss"
+  if (n.includes("rsa")) return "pkcs"
+  throw new Error(`${what} is signed with ${name || "an unknown algorithm"}; only RSA is handled so far`)
+}
+
+/** zkPassport's circuit names for this passport's certificate chain. */
+async function chainCircuits(passport: any, dscSalt: bigint, idSalt: bigint, certs: any) {
+  const tbs = getTBSMaxLen(passport)
+  const dsc = passport.sod.certificate
+  const signer = passport.sod.signerInfo
+  const dscIn = (await getDSCCircuitInputs(passport, dscSalt, certs)) as any
+  const idIn = (await getIDDataCircuitInputs(passport, dscSalt, idSalt)) as any
+  if (!dscIn?.csc_pubkey || !idIn?.dsc_pubkey) throw new Error("this passport's keys are not RSA; only RSA is handled so far")
+  const stateBits = dscIn.csc_pubkey.length * 8
+  const signerBits = idIn.dsc_pubkey.length * 8
+  const lower = (v: unknown) => String(v).toLowerCase().replace("-", "")
+  return {
+    dsc: `sig_check_dsc_tbs_${tbs}_rsa_${rsaScheme(dsc.signatureAlgorithm?.name ?? dsc.tbs.signatureAlgorithm?.name, "the document signer's certificate")}_${stateBits}_${lower(getDSCSignatureAlgorithmHashAlgorithm(passport))}`,
+    id: `sig_check_id_data_tbs_${tbs}_rsa_${rsaScheme(signer.signatureAlgorithm?.name, "the passport's data")}_${signerBits}_${lower(getSodSignatureAlgorithmHashAlgorithm(passport))}`,
+    integrity: `data_check_integrity_sa_${lower(signer.digestAlgorithm)}_dg_${lower(passport.sod.encapContentInfo.eContent.hashAlgorithm)}`,
+  }
+}
+
 async function main() {
   const { helper, certs } = await loadPassport(exportPath, trustDir)
   const passport = helper.passport as any
@@ -110,16 +138,19 @@ async function main() {
   // nullifierSecret 0: the plain nullifier, one per passport per scope.
   const disclosure = [salts, 0n, scopeHash, subscopeHash, now] as const
 
-  // The document signer's certificate body is padded to the smallest size zkPassport has circuits for.
-  const tbs = getTBSMaxLen(passport)
-  const dscCircuit = dscFlag ?? `sig_check_dsc_tbs_${tbs}_rsa_pss_4096_sha256`
-  // ...and its key size decides the circuit that checks its signature over the passport's data.
-  const signerBits = ((await getIDDataCircuitInputs(passport, dscSalt, idSalt)) as any).dsc_pubkey.length * 8
-  const idCircuit = idFlag ?? `sig_check_id_data_tbs_${tbs}_rsa_pss_${signerBits}_sha256`
-  for (const c of [dscCircuit, idCircuit]) {
-    if (!dscFlag && !idFlag && !CHAIN.some((x) => x.circuit === c)) throw new Error(`no compiled circuit for this passport: ${c}. Add it to zk/chain-circuits.ts.`)
+  // The three certificate-chain circuits depend on the passport: how large its document signer's
+  // certificate is, which signature scheme and key sizes its state uses, and which hashes.
+  const chain = await chainCircuits(passport, dscSalt, idSalt, certs)
+  const dscCircuit = dscFlag ?? chain.dsc
+  const idCircuit = idFlag ?? chain.id
+  const integrityCircuit = integrityFlag ?? chain.integrity
+  console.log(`certificate circuits: ${dscCircuit}, ${idCircuit}, ${integrityCircuit}`)
+  for (const c of [dscCircuit, idCircuit, integrityCircuit]) {
+    if (fs.existsSync(`target/${c}.json`)) continue
+    if (!(circuitManifest as any).circuits[c]) throw new Error(`zkPassport ${circuitManifest.version} has no circuit named ${c}`)
+    console.log(`== compiling ${c}`)
+    execFileSync("nargo", ["compile", "--package", c], { stdio: ["ignore", "ignore", "ignore"] })
   }
-  console.log(`certificate circuits: ${dscCircuit}, ${idCircuit}`)
 
   type Step = { name: string; circuit: string; inputs: () => Promise<any>; expectParam?: () => Promise<bigint> }
   const steps: Step[] = [
