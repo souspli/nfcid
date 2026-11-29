@@ -36,7 +36,7 @@ Both scripts share `setup.sh`. `run.sh` does the following:
 
 Each step's `comm_in` must equal the output commitment of the step it chains from; `witness.ts` checks this. `nationality_in_USA_GBR_FRA` is a **negative control**: it must be refused, or the run fails.
 
-**The circuit choice is specific to this passport.** It's a Canadian passport: RSA-PSS with SHA-256, salt 32, a 922-byte DSC certificate body (hence `tbs_1000`), and a 4096-bit CSCA key. Other passports need different `sig_check_*` and `integrity` variants. Change the `circuit:` names in `witness.ts` and `package.ts`; `setup.sh` reads those lists.
+**The circuit choice depends on the passport.** The table shows an older Canadian passport: RSA-PSS with SHA-256, a 922-byte DSC certificate body (hence `tbs_1000`), a 2048-bit DSC key and a 4096-bit CSCA key. A newer Canadian passport has a 1053-byte certificate body and a 3072-bit DSC key, so it takes `sig_check_dsc_tbs_1200_rsa_pss_4096_sha256` and `sig_check_id_data_tbs_1200_rsa_pss_3072_sha256`. `package.ts` picks the size and key variant from the passport; the variants `setup.sh` compiles are listed in `chain-circuits.ts`. `witness.ts` still names the older passport's circuits. Other algorithms (ECDSA, other hashes) need other `sig_check_*` and `integrity` variants: add them to those lists.
 
 ## Proof packages for Souspli
 

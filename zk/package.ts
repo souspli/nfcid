@@ -42,12 +42,14 @@ import {
   getOuterCircuitInputs,
   getServiceScopeHash,
   getServiceSubscopeHash,
+  getTBSMaxLen,
 } from "@zkpassport/utils"
 import { poseidon2HashAsync } from "@zkpassport/poseidon2"
 // zkPassport's own list of its circuits' key hashes for this release, and their Merkle root.
 import circuitManifest from "../src/ts/tests/fixtures/circuit-manifest.json"
 import { loadPassport, short } from "./common"
 import { OUTER } from "./outer-circuits"
+import { CHAIN } from "./chain-circuits"
 
 export const PACKAGE_FORMAT_1 = "souspli-passport-proof/1"
 export const PACKAGE_FORMAT_2 = "souspli-passport-proof/2"
@@ -72,8 +74,10 @@ const format = flag("format") ?? "2"
 if (format !== "1" && format !== "2") throw new Error("--format is 1 or 2")
 // The signature circuits depend on the passport's algorithms and key sizes. The defaults fit a
 // Canadian passport: RSA-PSS with SHA-256, a 4096-bit CSCA and a 2048-bit document signer.
-const dscCircuit = flag("dsc-circuit") ?? "sig_check_dsc_tbs_1000_rsa_pss_4096_sha256"
-const idCircuit = flag("id-circuit") ?? "sig_check_id_data_tbs_1000_rsa_pss_2048_sha256"
+// The certificate-size variant (tbs_1000, tbs_1200) is picked from the passport itself; the
+// variants setup.sh compiles are listed in chain-circuits.ts.
+const dscFlag = flag("dsc-circuit")
+const idFlag = flag("id-circuit")
 const integrityCircuit = flag("integrity-circuit") ?? "data_check_integrity_sa_sha256_dg_sha256"
 if (!exportPath || !trustDir || !outPath || !address || !scope) {
   console.error("usage: package.ts <export.json> <trust-dir> <out.json> --address 0x… --scope <text> [--subscope <text>] [--min-age N] [--nationality CAN,USA] [--pins <file>]")
@@ -105,6 +109,17 @@ async function main() {
   const subscopeHash = subscope ? getServiceSubscopeHash(subscope) : 0n
   // nullifierSecret 0: the plain nullifier, one per passport per scope.
   const disclosure = [salts, 0n, scopeHash, subscopeHash, now] as const
+
+  // The document signer's certificate body is padded to the smallest size zkPassport has circuits for.
+  const tbs = getTBSMaxLen(passport)
+  const dscCircuit = dscFlag ?? `sig_check_dsc_tbs_${tbs}_rsa_pss_4096_sha256`
+  // ...and its key size decides the circuit that checks its signature over the passport's data.
+  const signerBits = ((await getIDDataCircuitInputs(passport, dscSalt, idSalt)) as any).dsc_pubkey.length * 8
+  const idCircuit = idFlag ?? `sig_check_id_data_tbs_${tbs}_rsa_pss_${signerBits}_sha256`
+  for (const c of [dscCircuit, idCircuit]) {
+    if (!dscFlag && !idFlag && !CHAIN.some((x) => x.circuit === c)) throw new Error(`no compiled circuit for this passport: ${c}. Add it to zk/chain-circuits.ts.`)
+  }
+  console.log(`certificate circuits: ${dscCircuit}, ${idCircuit}`)
 
   type Step = { name: string; circuit: string; inputs: () => Promise<any>; expectParam?: () => Promise<bigint> }
   const steps: Step[] = [
