@@ -67,6 +67,30 @@ Public inputs, in order:
 
 `fixture.sh <dir> <name> --address 0x… --scope <text> [options] [-- <name> …]` makes a synthetic passport (a made-up person under a made-up state certificate, built with zkPassport's generator) and proof packages from it. The first run in a directory writes `export.json` and `trust/csca.pem`; later runs reuse them, so packages share one passport and its nullifiers. Souspli's tests are built from these. A different directory is a different passport.
 
+### What an app needs to prove by itself
+
+Souspli makes proof packages itself, for joining a forum and for voting, with the same circuits
+run as WebAssembly. It reads them from files this writes:
+
+```sh
+zk/app-assets.sh <out-dir>     # about 46 MB; nothing from a passport
+```
+
+- `circuits/<name>.json`: the ABI and bytecode of each circuit in `app-assets.ts`. Every one's
+  verification key is checked against zkPassport's published list first.
+- `g1.dat`: the start of the BN254 reference string, as many points as the largest of those
+  circuits needs (2^19 + 1 today).
+- `registries.json`: one certificate registry per state in `trust/`.
+- `manifest.json`: the SHA-256 of each file, which the app pins, and each circuit's key.
+
+The files are published as releases of this repository named `proving-assets-<circuits>-<n>` (the
+circuit files under their bare names), which is where Souspli's build fetches them from. It pins
+each file's SHA-256, so a new set means a new release and a new manifest there.
+
+An app can make only the six-proof format this way: the outer circuit is too large for
+WebAssembly's 4 GB of memory. `zk/registry.sh <dir>` prints the registry of one folder of PEM
+files, for a test certificate.
+
 ## Measured (2026-11-17, 16 threads)
 
 | Circuit | Gates | Prove | Peak memory |
