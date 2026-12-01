@@ -2,6 +2,8 @@ package com.example.nfcid.ui.passport
 
 import android.nfc.Tag
 import androidx.lifecycle.ViewModel
+import com.example.nfcid.nfc.ScanShelf
+import com.example.nfcid.nfc.StoredScan
 import com.example.nfcid.nfc.licence.LicenceProbe
 import com.example.nfcid.nfc.passport.KeyBinding
 import com.example.nfcid.nfc.passport.MrzKey
@@ -35,7 +37,8 @@ data class PassportUiState(
   /** Whether the read behind [result] asked the chip to sign a Souspli address. */
   val resultBindRequested: Boolean = false,
   val failure: String? = null,
-  val storedCount: Int = 0,
+  /** Every saved scan, newest first. */
+  val stored: List<StoredScan> = emptyList(),
   /** The machine-readable line of a driving licence. When filled in, a tap runs the licence probe. */
   val licenceLine: String = "",
   val licenceLineError: String? = null,
@@ -51,9 +54,13 @@ data class PassportUiState(
  *
  * [onTag] is called on the NFC binder thread and blocks for the duration of the read.
  */
-class PassportViewModel(private val store: PassportStore, private val licenceStore: LicenceProbe.Store) : ViewModel() {
+class PassportViewModel(
+  private val store: PassportStore,
+  private val licenceStore: LicenceProbe.Store,
+  private val shelf: ScanShelf,
+) : ViewModel() {
 
-  private val _uiState = MutableStateFlow(PassportUiState(storedCount = store.list().size))
+  private val _uiState = MutableStateFlow(PassportUiState(stored = shelf.list()))
   val uiState: StateFlow<PassportUiState> = _uiState.asStateFlow()
 
   @Volatile private var key: MrzKey? = null
@@ -111,7 +118,7 @@ class PassportViewModel(private val store: PassportStore, private val licenceSto
       _uiState.update { it.copy(licenceStep = "Connecting", failure = null, licenceSummary = emptyList(), licenceSavedFile = null) }
       val report = LicenceProbe { step -> _uiState.update { it.copy(licenceStep = step) } }.run(tag, line, bindAddress)
       val file = licenceStore.save(report)
-      _uiState.update { it.copy(licenceSummary = report.summary, licenceSavedFile = file.name) }
+      _uiState.update { it.copy(licenceSummary = report.summary, licenceSavedFile = file.name, stored = shelf.list()) }
     } finally {
       reading.set(false)
       _uiState.update { it.copy(licenceStep = null) }
@@ -163,7 +170,7 @@ class PassportViewModel(private val store: PassportStore, private val licenceSto
               result = outcome.result,
               savedFile = file.name,
               resultBindRequested = bindAddress != null,
-              storedCount = store.list().size,
+              stored = shelf.list(),
             )
           }
         }
@@ -179,6 +186,6 @@ class PassportViewModel(private val store: PassportStore, private val licenceSto
   fun deleteStoredData() {
     store.deleteAll()
     licenceStore.deleteAll()
-    _uiState.update { it.copy(result = null, savedFile = null, storedCount = store.list().size, licenceSummary = emptyList(), licenceSavedFile = null) }
+    _uiState.update { it.copy(result = null, savedFile = null, stored = shelf.list(), licenceSummary = emptyList(), licenceSavedFile = null) }
   }
 }

@@ -1,6 +1,7 @@
 package com.example.nfcid
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,6 +25,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.nfcid.nfc.ScanShelf
+import com.example.nfcid.nfc.StoredScan
 import com.example.nfcid.nfc.TagDetails
 import com.example.nfcid.nfc.TagReader
 import com.example.nfcid.nfc.licence.LicenceProbe
@@ -48,7 +52,13 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
 
   private val viewModel: NfcViewModel by viewModels()
   private val passportViewModel: PassportViewModel by viewModels {
-    viewModelFactory { initializer { PassportViewModel(PassportStore(File(filesDir, "passport")), LicenceProbe.Store(File(filesDir, "licence"))) } }
+    viewModelFactory {
+      initializer {
+        val passports = File(filesDir, "passport")
+        val licences = File(filesDir, "licence")
+        PassportViewModel(PassportStore(passports), LicenceProbe.Store(licences), ScanShelf(passports, licences))
+      }
+    }
   }
   private var nfcAdapter: NfcAdapter? = null
 
@@ -88,6 +98,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
                 onDateOfExpiryChange = passportViewModel::onDateOfExpiryChange,
                 onBindAddressChange = passportViewModel::onBindAddressChange,
                 onLicenceLineChange = passportViewModel::onLicenceLineChange,
+                onShare = ::shareScan,
                 onDeleteStoredData = passportViewModel::deleteStoredData,
                 onOpenNfcSettings = openNfcSettings,
               )
@@ -112,6 +123,22 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
     super.onPause()
     unregisterReceiver(adapterStateReceiver)
     nfcAdapter?.disableReaderMode(this)
+  }
+
+  /**
+   * Opens the system share sheet for one saved scan. The receiving app gets read access to that
+   * one file, through a content address, for as long as it handles the share.
+   */
+  private fun shareScan(scan: StoredScan) {
+    val uri = FileProvider.getUriForFile(this, "$packageName.share", scan.file)
+    val send =
+      Intent(Intent.ACTION_SEND)
+        .setType("application/json")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // The share sheet reads the grant from the clip, not from the extra.
+    send.clipData = ClipData.newRawUri(scan.file.name, uri)
+    startActivity(Intent.createChooser(send, null))
   }
 
   private fun selectTab(tab: AppTab) {

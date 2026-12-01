@@ -15,7 +15,11 @@ Needs JDK 21 and an Android SDK with `platforms/android-37.0`.
 
 ## Passport exports
 
-Each successful passport read is saved as JSON in app-private storage (`files/passport/`), never in shared storage or logs. Cloud backup is disabled. To copy exports to a PC (debug builds only):
+Each successful passport read is saved as JSON in app-private storage (`files/passport/`), never in shared storage or logs. Cloud backup is disabled. A driving licence read is saved the same way in `files/licence/`.
+
+**Sharing a scan.** The Passport tab lists the saved scans, newest first, each with what it is and when it was read. *Share* opens the phone's share sheet with that one file, after a dialog that says what the file holds. Sending it to yourself in a messaging app (Signal's *Note to Self*, for instance) and saving it from the desktop client is the easy way to get it onto a computer. The app the user picks gets read access to that file only; nothing is copied to shared storage.
+
+To copy exports to a PC over adb instead (debug builds only):
 
 ```
 mkdir -p ~/nfcid-private && chmod 700 ~/nfcid-private

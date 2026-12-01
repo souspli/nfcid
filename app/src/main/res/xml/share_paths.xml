@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only folders a share may hand out a file from: the saved scans. -->
+<paths>
+    <files-path name="passport" path="passport/" />
+    <files-path name="licence" path="licence/" />
+</paths>

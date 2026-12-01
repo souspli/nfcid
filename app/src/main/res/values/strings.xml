@@ -27,7 +27,15 @@
     <string name="passport_result_title">Passport read</string>
     <string name="passport_csca_note">The signature is checked against the certificate embedded in the passport. Checking that certificate against the issuing country\'s CSCA is a separate step.</string>
     <string name="passport_saved">Saved: %1$s</string>
-    <string name="passport_nothing_stored">No passport data stored on this phone.</string>
-    <string name="passport_stored_count">%1$d passport export(s) stored in app storage.</string>
-    <string name="passport_delete">Delete stored data</string>
+    <string name="scans_title">Saved scans</string>
+    <string name="scans_none">Nothing is saved on this phone.</string>
+    <string name="scans_where">Scans stay inside this app until you share or delete them.</string>
+    <string name="scans_delete_all">Delete all saved scans</string>
+    <string name="scan_passport">Passport</string>
+    <string name="scan_licence">Driving licence</string>
+    <string name="scan_share">Share</string>
+    <string name="share_title">Share this scan?</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_passport_warning">The file holds what this app read from the passport\'s chip: the details on the photo page, including the name, date of birth and document number, and the chip\'s signed data. The photo is not in it.\n\nWhoever has the file can show these details and prove things as this passport. Send it only to someone you trust with that. Once sent, it cannot be taken back.</string>
+    <string name="share_licence_warning">The file holds what this app read from the driving licence\'s chip, including personal details printed on the card. The photo, the signature and the personal number are not in it.\n\nSend it only to someone you trust with that. Once sent, it cannot be taken back.</string>
 </resources>
