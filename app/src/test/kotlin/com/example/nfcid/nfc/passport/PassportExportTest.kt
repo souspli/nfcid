@@ -1,5 +1,8 @@
 package com.example.nfcid.nfc.passport
 
+import com.example.nfcid.nfc.ScanShelf
+import com.example.nfcid.nfc.StoredScan
+import java.io.File
 import java.nio.file.Files
 import java.util.Base64
 import org.junit.Assert.assertEquals
@@ -53,5 +56,29 @@ class PassportExportTest {
     assertEquals(1, store.deleteAll())
     assertTrue(store.list().isEmpty())
     dir.delete()
+  }
+
+  @Test
+  fun shelfListsBothKindsNewestFirstAndDescribesThem() {
+    val root = Files.createTempDirectory("scan-shelf").toFile()
+    val passports = File(root, "passport")
+    val licences = File(root, "licence").apply { mkdirs() }
+    val older = PassportStore(passports).save(PassportExport.from(sampleResult()), 1_700_000_000_000)
+    val licence = File(licences, "licence-20231115-000000.json").apply { writeText("{}") }
+    // Not ours, and not a scan: listed last without a time, or left out.
+    val odd = File(passports, "copy.json").apply { writeText("not json") }
+    File(passports, "notes.txt").writeText("x")
+
+    val scans = ScanShelf(passports, licences).list()
+    assertEquals(listOf(licence, older, odd), scans.map { it.file })
+    assertEquals(listOf(StoredScan.Kind.Licence, StoredScan.Kind.Passport, StoredScan.Kind.Passport), scans.map { it.kind })
+    assertEquals(1_700_000_000_000, scans[1].readAtMillis)
+    val dg1 = PassportExport.from(sampleResult()).dg1
+    assertEquals("${dg1.issuingState}, expires ${dg1.dateOfExpiry}", scans[1].detail)
+    assertEquals(null, scans[0].detail)
+    assertEquals(null, scans[2].readAtMillis)
+    assertEquals(null, scans[2].detail)
+    assertTrue(ScanShelf(File(root, "none"), File(root, "nothing")).list().isEmpty())
+    root.deleteRecursively()
   }
 }
