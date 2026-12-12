@@ -67,6 +67,60 @@ Public inputs, in order:
 
 `fixture.sh <dir> <name> --address 0x… --scope <text> [options] [-- <name> …]` makes a synthetic passport (a made-up person under a made-up state certificate, built with zkPassport's generator) and proof packages from it. The first run in a directory writes `export.json` and `trust/csca.pem`; later runs reuse them, so packages share one passport and its nullifiers. Souspli's tests are built from these. A different directory is a different passport.
 
+### Test authorities: passports on demand
+
+`fixture.sh` makes one person under a certificate nobody keeps. For testing with many people
+there are standing made-up states, themed on Middle-earth, whose keys are kept so that more
+passports can be issued at any time:
+
+```sh
+zk/authority.sh init     # once: keys and certificates for Gondor, Rohan, the Shire, Rivendell, Erebor, Mordor
+zk/issue.sh --cast       # a dozen people, including the ones a rule should turn away
+zk/issue.sh ROH --surname Eorling --given Theodred --born 1988-02-25 --sex M
+zk/authority.sh env      # the registry root, and how to start Souspli so it accepts these
+```
+
+- **Where things are.** The state certificates are in [`trust-test/middle-earth/`](../trust-test/middle-earth/README.md),
+  apart from `trust/` so that no real registry or root changes. The private keys and the passports
+  are in `~/nfcid-private/middle-earth/` (`MIDDLE_EARTH_DIR` moves it), never in this repository.
+- **A passport** is a file in the reader app's export format, `passports/<realm>-<surname>-<given>.json`.
+  Nothing here can be tapped with a phone.
+- **Chip signatures.** Each passport has a chip key of its own (P-256, in `chips/`), listed in the
+  passport as DG15 and covered by the state's signature like a real one. `zk/tap.sh` stands in for
+  holding the passport to the phone with a Souspli address filled in:
+
+  ```sh
+  zk/tap.sh shr-baggins-frodo 0x<souspli address>     # writes readings/shr-baggins-frodo-<address start>.json
+  ```
+
+  The chip key signs the challenge derived from that address (plain ECDSA with SHA-256), and the
+  reading carries the signature as `chipAuth`, as a bound read of a real passport does. Souspli's
+  Passport letter then reports that the chip signed that key. A reading works wherever a
+  passport file does, for proofs too.
+- **One person, one passport.** Issuing for someone who has one leaves the file alone, so its
+  nullifiers stay the same. `--renew` issues another with a new document number, which is a new
+  nullifier, as a real renewal is.
+- **The cast**: nine adults across five realms; Elanor Gamgee, born 2015, who fails `age>=18`;
+  Bilbo Baggins, whose passport expired in 2020; and Gothmog of Mordor, for a nationality list
+  that leaves `MOR` out.
+- **Proofs** are made as from any export, naming the test certificates:
+
+  ```sh
+  zk/package.sh ~/nfcid-private/middle-earth/passports/shr-baggins-frodo.json frodo.json \
+      --trust trust-test/middle-earth --address 0x… --scope souspli:group:<group hash> \
+      --min-age 18 --nationality SHR,GON,ROH,RIV,ERB
+  ```
+
+- **In Souspli**, set the two variables `authority.sh env` prints before starting the app
+  (`SHELL_PASSPORT_TEST_ROOT`, `SHELL_PROVING_TEST_REGISTRY`). It then verifies these proofs,
+  naming their source "TEST REGISTRY (not real states)", and can make them itself from a passport
+  file. Every person who is to see such a proof as verified has to start the app that way.
+  The plain Passport letter (the passport itself, not a proof) needs `SHELL_PASSPORT_TEST_ANCHOR`
+  instead: one realm's certificate as base64 DER, so one realm at a time
+  (`openssl x509 -in trust-test/middle-earth/csca-shr.pem -outform DER | base64 -w0`).
+- All six realms are one registry with one root. The certificates use the same algorithms as
+  `fixture.sh` (RSA PKCS#1 v1.5, SHA-256, 4096 and 2048 bits), so no new circuit is needed.
+
 ### What an app needs to prove by itself
 
 Souspli makes proof packages itself, for joining a forum and for voting, with the same circuits
