@@ -16,11 +16,8 @@
  */
 import fs from "fs"
 import path from "path"
-import { AlgorithmIdentifier } from "@peculiar/asn1-x509"
-import { id_sha256WithRSAEncryption } from "@peculiar/asn1-rsa"
-import { Binary } from "@zkpassport/utils"
-import { generateSigningCertificates, generateSod, signSod, wrapSodInContentInfo } from "@zkpassport/utils/passport-generator"
-import { serializeAsn } from "../src/ts/utils"
+import { generateSigningCertificates } from "@zkpassport/utils/passport-generator"
+import { syntheticExport } from "./sod"
 
 const outDir = process.argv[2]
 if (!outDir) {
@@ -31,15 +28,7 @@ if (!outDir) {
 // TD3, two lines of 44. Born 1988-11-12, expires 2040-01-01, citizen of Australia.
 const MRZ = "P<AUSSILVERHAND<<JOHNNY<<<<<<<<<<<<<<<<<<<<<" + "PA12345673AUS8811125M4001013<<<<<<<<<<<<<<02"
 
-function wrap77(contentInfo: Uint8Array): Buffer {
-  const n = contentInfo.length
-  if (n < 0x100 || n > 0xffff) throw new Error("unexpected SOD size")
-  return Buffer.concat([Buffer.from([0x77, 0x82, n >> 8, n & 0xff]), contentInfo])
-}
-
 async function main() {
-  if (MRZ.length !== 88) throw new Error("MRZ must be 88 characters")
-  const dg1 = Binary.fromHex("615B5F1F58").concat(Binary.from(MRZ))
   const { cscPem, dsc, dscKeys } = await generateSigningCertificates({
     cscSigningHashAlgorithm: "SHA-256",
     cscKeyType: "RSA",
@@ -48,12 +37,9 @@ async function main() {
     dscKeyType: "RSA",
     dscKeySize: 2048,
   } as any)
-  const { sod } = await generateSod(dg1, [dsc], "SHA-256", new AlgorithmIdentifier({ algorithm: id_sha256WithRSAEncryption }))
-  const { sod: signedSod } = await signSod(sod, dscKeys, "SHA-256")
-  const contentInfo = new Uint8Array(serializeAsn(wrapSodInContentInfo(signedSod)))
+  const exp = await syntheticExport(MRZ, dsc, dscKeys)
 
   fs.mkdirSync(path.join(outDir, "trust"), { recursive: true })
-  const exp = { synthetic: true, files: { DG1: Buffer.from(dg1.toUInt8Array()).toString("base64"), "EF.SOD": wrap77(contentInfo).toString("base64") } }
   fs.writeFileSync(path.join(outDir, "export.json"), JSON.stringify(exp, null, 2) + "\n")
   fs.writeFileSync(path.join(outDir, "trust", "csca.pem"), cscPem)
   console.log(`synthetic passport written to ${outDir}`)

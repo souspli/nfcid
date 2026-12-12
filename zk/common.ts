@@ -5,7 +5,23 @@
  */
 import fs from "fs"
 import path from "path"
-import { Binary, calculatePackagedCertificatesRoot, getCscaForPassportAsync, type PackagedCertificatesFile } from "@zkpassport/utils"
+import { AsnParser } from "@peculiar/asn1-schema"
+import { Certificate } from "@peculiar/asn1-x509"
+import {
+  Binary,
+  calculatePackagedCertificatesRoot,
+  getAuthorityKeyId,
+  getCertificateIssuerCountry,
+  getCscaForPassportAsync,
+  getKeySize,
+  getPrivateKeyUsagePeriod,
+  getRSAInfo,
+  getSignatureAlgorithmType,
+  getSubjectKeyId,
+  packLeBytesAndHashPoseidon2,
+  type PackagedCertificate,
+  type PackagedCertificatesFile,
+} from "@zkpassport/utils"
 import { TestHelper, convertPemToPackagedCertificateV1 } from "../src/ts/test-helper"
 
 /** EF.SOD is `77 len ContentInfo`; zkPassport's reader wants the bare ContentInfo. */
@@ -34,6 +50,37 @@ export const short = (v: unknown) => {
   return s.length > 18 ? s.slice(0, 10) + "…" + s.slice(-6) : s
 }
 
+/**
+ * A test authority's certificate (authority.ts) as a registry entry. The circuits want the state
+ * certificate's country to be the passport's issuing state, and a made-up state has no ISO
+ * two-letter code for zkPassport's converter to look up, so these certificates carry the
+ * three-letter code itself and are converted here: the same fields, RSA keys only.
+ */
+async function packagedTestCertificate(der: Uint8Array, cert: Certificate, country: string): Promise<PackagedCertificate> {
+  const key = cert.tbsCertificate.subjectPublicKeyInfo
+  const rsa = getRSAInfo(key)
+  return {
+    country,
+    signature_algorithm: getSignatureAlgorithmType(cert),
+    validity: {
+      not_before: Math.floor(cert.tbsCertificate.validity.notBefore.getTime().getTime() / 1000),
+      not_after: Math.floor(cert.tbsCertificate.validity.notAfter.getTime().getTime() / 1000),
+    },
+    authority_key_identifier: getAuthorityKeyId(cert),
+    subject_key_identifier: getSubjectKeyId(cert),
+    private_key_usage_period: getPrivateKeyUsagePeriod(cert),
+    fingerprint: `0x${(await packLeBytesAndHashPoseidon2(der)).toString(16).padStart(64, "0")}`,
+    public_key: { type: "RSA", modulus: `0x${rsa.modulus.toString(16)}`, exponent: Number(rsa.exponent), key_size: getKeySize(key) },
+  } as PackagedCertificate
+}
+
+async function packaged(pem: string): Promise<PackagedCertificate> {
+  const der = new Uint8Array(Buffer.from(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, ""), "base64"))
+  const cert = AsnParser.parse(der, Certificate)
+  const country = getCertificateIssuerCountry(cert)
+  return country?.length === 3 ? packagedTestCertificate(der, cert, country) : convertPemToPackagedCertificateV1(pem)
+}
+
 /** A certificate registry made of one directory's PEM files. */
 export async function registryOf(dir: string): Promise<PackagedCertificatesFile> {
   const certs: PackagedCertificatesFile = {
@@ -45,7 +92,7 @@ export async function registryOf(dir: string): Promise<PackagedCertificatesFile>
     revocations: [],
   }
   for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".pem")).sort()) {
-    certs.certificates.push(await convertPemToPackagedCertificateV1(fs.readFileSync(path.join(dir, f), "utf8")))
+    certs.certificates.push(await packaged(fs.readFileSync(path.join(dir, f), "utf8")))
   }
   certs.root = await calculatePackagedCertificatesRoot(certs)
   return certs
