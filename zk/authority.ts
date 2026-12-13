@@ -108,8 +108,10 @@ async function init(dataDir: string, trustDir: string) {
 
 async function env(dataDir: string, trustDir: string) {
   const registry = await registryOf(trustDir)
-  const file = path.join(dataDir, "registry.json")
-  fs.writeFileSync(file, JSON.stringify(registry))
+  // Public, and the same bytes every time: in the trust folder, so a tester can download it.
+  const file = path.join(trustDir, "registry.json")
+  fs.writeFileSync(file, JSON.stringify(registry) + "\n", { mode: 0o644 })
+  fs.chmodSync(file, 0o644)
   const root = "0x" + BigInt(registry.root).toString(16).padStart(64, "0")
   console.log(`# ${registry.certificates.length} test certificates, one registry. Start Souspli with:`)
   console.log(`SHELL_PASSPORT_TEST_ROOT=${root}`)
