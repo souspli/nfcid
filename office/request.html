@@ -1,0 +1,228 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Middle-earth passport request</title>
+<style>
+  body { margin: 0; font: 15px/1.5 Georgia, 'Times New Roman', serif; background: #e9e3d2; color: #2b2a26;
+         display: flex; align-items: flex-start; justify-content: center; min-height: 100vh;
+         padding: 24px; box-sizing: border-box; }
+  .form { background: #fbf8ee; border: 1px solid #b9ae8f; width: 36em; max-width: 100%; padding: 22px 26px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  .top { text-align: center; border-bottom: 3px double #6b5f3f; padding-bottom: 10px; }
+  .top .office { font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: #6b5f3f; }
+  h1 { margin: 4px 0 0; font-size: 21px; font-weight: 600; }
+  .test { margin: 6px 0 0; font: 12px system-ui, sans-serif; color: #8a3b2a; }
+  h2 { margin: 18px 0 6px; font: 600 12px system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #6b5f3f; }
+  .row { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px dotted #cfc6aa; }
+  .row .k { flex: 0 0 11em; color: #6b6551; font: 13px system-ui, sans-serif; padding-top: 2px; }
+  .row .v { flex: 1; }
+  .note { font: 12.5px/1.45 system-ui, sans-serif; color: #6b6551; margin: 8px 0 0; }
+  label.f { display: block; font: 13px system-ui, sans-serif; color: #6b6551; margin: 12px 0 4px; }
+  select, input[type=text] { font: 15px system-ui, sans-serif; width: 100%; box-sizing: border-box; background: #fff;
+          color: #2b2a26; border: 1px solid #b9ae8f; border-radius: 3px; padding: 7px 9px; }
+  .choice { font: 14px system-ui, sans-serif; margin: 4px 14px 4px 0; display: inline-block; }
+  .official { margin-top: 20px; border: 2px solid #6b5f3f; padding: 12px 14px; background: #f3eedd; }
+  .official h2 { margin-top: 0; color: #2b2a26; }
+  .official.blank { background: repeating-linear-gradient(-45deg, #f3eedd, #f3eedd 9px, #ece5cf 9px, #ece5cf 18px); color: #7b745c; }
+  .stamp { display: inline-block; font: 700 17px system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+           padding: 3px 12px; border: 3px solid; border-radius: 4px; transform: rotate(-2deg); margin: 4px 0 8px; }
+  .stamp.approved { color: #2c6b3c; }
+  .stamp.declined { color: #9a2c22; }
+  ul { margin: 4px 0 0 1.2em; padding: 0; }
+  textarea { width: 100%; box-sizing: border-box; height: 9em; font: 11px ui-monospace, Menlo, monospace; background: #fff;
+             border: 1px solid #b9ae8f; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="form"><div id="app"></div></div>
+  <script>
+    'use strict';
+    // A request to the Middle-earth passport office for a TEST passport, and the
+    // office's answer on a copy of the same form.
+    //
+    // State: args {
+    //   kind: 'new' | 'renewal',
+    //   realm: 'GON'|'ROH'|'SHR'|'RIV'|'ERB', sex: 'M'|'F',          (new)
+    //   age: 'under-18'|'18-29'|'30-49'|'50-69'|'70-plus', expired: true?   (new)
+    //   renews: '<passport number>',                                  (renewal)
+    //   official: { decision: 'approved'|'declined', reasons: [text], reference, decided,
+    //               holder: {surname, given, born, sex, realm, number, expires}, reading: text }
+    // }
+    //
+    // The applicant never writes `official`: Edit has no inputs for it and never
+    // emits it. The office puts it on the copy it returns. This program cannot
+    // see who signed a letter, so it cannot tell a real decision from one anybody
+    // typed into the args: the header says who signed, and only the office's key
+    // makes a decision.
+    var REALMS = { GON: 'Gondor', ROH: 'Rohan', SHR: 'The Shire', RIV: 'Rivendell', ERB: 'Erebor' };
+    var AGES = { 'under-18': 'Under 18', '18-29': '18 to 29', '30-49': '30 to 49', '50-69': '50 to 69', '70-plus': '70 or over' };
+    var SEXES = { M: 'Male', F: 'Female' };
+
+    var a = window.bridge.getArgs() || {};
+    var args = (a && typeof a.args === 'object' && a.args !== null) ? a.args : {};
+    var app = document.getElementById('app');
+
+    function str(v) { return typeof v === 'string' ? v : ''; }
+    function el(tag, cls, text) {
+      var e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+    function row(k, v) {
+      var r = el('div', 'row');
+      r.append(el('div', 'k', k), el('div', 'v', v));
+      return r;
+    }
+    function head() {
+      var t = el('div', 'top');
+      t.append(el('div', 'office', 'Middle-earth Passport Office'), el('h1', null, 'Passport request form'),
+        el('div', 'test', 'For testing only. These passports are of made-up people from made-up states.'));
+      return t;
+    }
+    function asked() {
+      return str(args.kind) === 'renewal' || (str(args.kind) === 'new' && (args.realm || args.sex || args.age));
+    }
+
+    function view() {
+      app.replaceChildren(head());
+      if (!asked()) {
+        app.append(el('h2', null, 'How to apply'));
+        app.append(el('p', 'note', 'Start a new letter of this type (New, then this form in the list), fill it in, put the passport office in To so that it is sent privately, and publish. The office answers with a copy of your form: approved or declined, with the reasons. If it is approved, your passport follows as a separate letter.'));
+        app.append(el('p', 'note', 'You choose the country, male or female, and an age range. The office chooses the name and the date of birth. A passport is valid for 60 days and can be renewed near its end. Each person may hold up to three.'));
+      } else if (str(args.kind) === 'renewal') {
+        app.append(el('h2', null, 'Part 1. Request'));
+        app.append(row('Request', 'Renewal of a passport'));
+        app.append(row('Passport number', str(args.renews) || '(none given)'));
+      } else {
+        app.append(el('h2', null, 'Part 1. Request'));
+        app.append(row('Request', 'New passport'));
+        app.append(row('Country', REALMS[str(args.realm)] || str(args.realm) || '(none chosen)'));
+        app.append(row('Sex', SEXES[str(args.sex)] || str(args.sex) || '(none chosen)'));
+        app.append(row('Age', AGES[str(args.age)] || str(args.age) || '(none chosen)'));
+        if (args.expired === true) app.append(row('Special', 'A passport that has already expired'));
+      }
+      app.append(official());
+    }
+
+    function official(blank) {
+      var o = (!blank && args.official && typeof args.official === 'object') ? args.official : null;
+      var box = el('div', o ? 'official' : 'official blank');
+      box.append(el('h2', null, 'Part 2. For official use only'));
+      if (!o) {
+        box.append(el('div', null, 'Leave blank. The office fills this in on the copy it returns.'));
+        return box;
+      }
+      var d = str(o.decision);
+      box.append(el('div', 'stamp ' + (d === 'approved' ? 'approved' : 'declined'), d === 'approved' ? 'Approved' : 'Declined'));
+      if (str(o.reference)) box.append(row('Reference', str(o.reference)));
+      if (str(o.decided)) box.append(row('Decided', str(o.decided)));
+      var reasons = Array.isArray(o.reasons) ? o.reasons.filter(function (r) { return typeof r === 'string'; }) : [];
+      if (reasons.length) {
+        box.append(el('h2', null, d === 'approved' ? 'Notes' : 'Reasons'));
+        var ul = el('ul');
+        reasons.forEach(function (r) { ul.append(el('li', null, r)); });
+        box.append(ul);
+      }
+      var h = (o.holder && typeof o.holder === 'object') ? o.holder : null;
+      if (h) {
+        box.append(el('h2', null, 'Passport issued'));
+        box.append(row('Name', str(h.given) + ' ' + str(h.surname)));
+        box.append(row('Country', REALMS[str(h.realm)] || str(h.realm)));
+        box.append(row('Date of birth', str(h.born)));
+        box.append(row('Sex', SEXES[str(h.sex)] || str(h.sex)));
+        box.append(row('Passport number', str(h.number)));
+        box.append(row('Expires', str(h.expires)));
+        box.append(el('p', 'note', 'The passport itself is sent to you as a separate Passport letter.'));
+      }
+      if (str(o.reading)) {
+        box.append(el('h2', null, 'Passport reading, as a file'));
+        box.append(el('p', 'note', 'Where Souspli asks for a passport reading as a file, save the text below as a file named passport.json. Keep it to yourself: whoever has it can use this passport.'));
+        var t = el('textarea');
+        t.readOnly = true;
+        t.value = str(o.reading);
+        t.addEventListener('focus', function () { t.select(); });
+        box.append(t);
+      }
+      box.append(el('p', 'note', 'Only a copy signed by the passport office is a decision. Check who signed this letter in the header above.'));
+      return box;
+    }
+
+    function radios(name, options, current, onPick) {
+      var wrap = el('div');
+      Object.keys(options).forEach(function (key) {
+        var l = el('label', 'choice');
+        var r = el('input');
+        r.type = 'radio'; r.name = name; r.value = key; r.checked = current === key;
+        r.addEventListener('change', function () { if (r.checked) onPick(key); });
+        l.append(r, document.createTextNode(' ' + options[key]));
+        wrap.append(l);
+      });
+      return wrap;
+    }
+
+    // What the applicant is filling in. Starts from this letter's own answers, so
+    // a returned copy can be used to ask again; never from its official part.
+    var draft = {
+      kind: str(args.kind) === 'renewal' ? 'renewal' : 'new',
+      realm: REALMS[str(args.realm)] ? str(args.realm) : 'SHR',
+      sex: SEXES[str(args.sex)] ? str(args.sex) : 'F',
+      age: AGES[str(args.age)] ? str(args.age) : '18-29',
+      expired: args.expired === true,
+      renews: str(args.renews)
+    };
+
+    function edit() {
+      app.replaceChildren(head());
+      app.append(el('h2', null, 'Part 1. Request'));
+      app.append(radios('kind', { 'new': 'A new passport', renewal: 'Renewal of a passport I hold' }, draft.kind, function (k) { draft.kind = k; edit(); emit(); }));
+
+      if (draft.kind === 'renewal') {
+        app.append(el('label', 'f', 'Number of the passport to renew'));
+        var n = el('input');
+        n.type = 'text'; n.value = draft.renews; n.placeholder = 'for example SH1000001';
+        n.addEventListener('input', function () { draft.renews = n.value; emit(); });
+        app.append(n);
+        app.append(el('p', 'note', 'A passport can be renewed from 14 days before it expires, by the person it was issued to. The renewed passport is for the same person, with a new number.'));
+      } else {
+        app.append(el('label', 'f', 'Country'));
+        var s = el('select');
+        Object.keys(REALMS).forEach(function (code) {
+          var o = el('option', null, REALMS[code]);
+          o.value = code; o.selected = draft.realm === code;
+          s.append(o);
+        });
+        s.addEventListener('change', function () { draft.realm = s.value; emit(); });
+        app.append(s);
+        app.append(el('label', 'f', 'Sex'));
+        app.append(radios('sex', SEXES, draft.sex, function (k) { draft.sex = k; emit(); }));
+        app.append(el('label', 'f', 'Age'));
+        app.append(radios('age', AGES, draft.age, function (k) { draft.age = k; emit(); }));
+        var l = el('label', 'choice');
+        var c = el('input');
+        c.type = 'checkbox'; c.checked = draft.expired;
+        c.addEventListener('change', function () { draft.expired = c.checked; emit(); });
+        l.append(c, document.createTextNode(' Issue it already expired (to test that an expired passport is refused)'));
+        app.append(el('label', 'f', 'Special'), l);
+        app.append(el('p', 'note', 'The office chooses the name and the date of birth.'));
+      }
+      app.append(el('p', 'note', 'Put the passport office in To before you publish, so that this is sent privately. The answer comes back the same way.'));
+      app.append(official(true));
+    }
+
+    function emit() {
+      var out = { kind: draft.kind };
+      if (draft.kind === 'renewal') {
+        out.renews = draft.renews.trim().toUpperCase();
+      } else {
+        out.realm = draft.realm; out.sex = draft.sex; out.age = draft.age;
+        if (draft.expired) out.expired = true;
+      }
+      window.bridge.emit('draft', { type: 'middle-earth-passport-request', args: out });
+    }
+
+    if (a.mode === 'edit') { edit(); emit(); } else view();
+  </script>
+</body>
+</html>
