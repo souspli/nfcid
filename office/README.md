@@ -6,7 +6,7 @@ None of this is real. The passports prove nothing about anyone, and Souspli acce
 
 ## For testers
 
-**1. Start Souspli for testing.** Download [`registry.json`](../trust-test/middle-earth/registry.json) and start the app with two variables set (close it first if it is running):
+**1. Start Souspli for testing.** You need Souspli 0.2.11 or later. Download [`registry.json`](../trust-test/middle-earth/registry.json) and start the app with two variables set (close it first if it is running):
 
 ```sh
 SHELL_PASSPORT_TEST_ROOT=0x2a4c150de2211247c6f4a6197f45a17c1eaa890688ff6ee6065cd5862bb0e75c \
@@ -31,7 +31,9 @@ Put the office in **To**, so that the letter is sealed, and publish. Keep *send 
 - **Your form, returned.** Part 2 now says *Approved* or *Declined*, with the reasons, a reference number, and the person you have been given. Only a copy signed by the office's key is a decision: check the header.
 - **A Passport letter** (if approved): the passport itself.
 
-**5. Use the passport.** Where Souspli asks for your passport reading, to join a forum that admits by proof or to vote, choose the Passport letter from the list in that dialog. (That list is new; in a version of Souspli without it, save the text under *Passport reading, as a file* on your returned form as `passport.json` and choose that file.) The same file, with **New → Passport**, makes a Passport letter of your own whose chip signed your key.
+**5. Use the passport.** Where Souspli asks for your passport reading, to join a forum that admits by proof or to vote, choose the Passport letter from the list in that dialog. No file is needed. The list calls it "a passport Souspli cannot check", sent by the office's address: the app has no certificate to read a made-up state's passport by, and proves from it all the same.
+
+For a Passport letter of your own, whose chip signed your key: save the text under *Passport reading, as a file* on your returned form as `passport.json`, then **New → Passport** and load that file.
 
 ### The rules
 
